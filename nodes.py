@@ -8,9 +8,10 @@ import torch
 from comfy_api.latest import IO, ComfyExtension, Types
 from PIL import Image
 
-from .mint_library import LibraryError, checked_slug, model_file, preview_picture, search
+from .mint_library import STYLES, LibraryError, checked_slug, complete_glb, model_file, preview_picture, search
 
 FOLDER = os.path.join("3d", "mint")
+MAX_PREVIEW_PIXELS = 4096 * 4096
 
 
 class MintFree3DModel(IO.ComfyNode):
@@ -27,12 +28,12 @@ class MintFree3DModel(IO.ComfyNode):
             search_aliases=["mint", "free 3d model", "cc0 3d model", "glb", "3d asset", "3d library"],
             inputs=[
                 IO.String.Input("query", default="street lamp", tooltip="One object, in one or two plain English words."),
-                IO.Combo.Input("style", options=["any", "realistic", "low-poly"], default="any"),
+                IO.Combo.Input("style", options=["any", *STYLES], default="any"),
                 IO.Int.Input("max_triangles", default=0, min=0, max=5_000_000, step=1000, tooltip="0 means no limit."),
                 IO.Int.Input("result", default=1, min=1, max=12, tooltip="Which search result to use. 1 is the closest."),
             ],
             outputs=[
-                IO.File3DGLB.Output(display_name="model_3d", tooltip="For Preview 3D and other nodes that take a 3D file."),
+                IO.File3DGLB.Output(display_name="model_3d", tooltip="For Preview 3D (Advanced) and other nodes that take a 3D file."),
                 IO.Image.Output(display_name="preview", tooltip="The library's preview picture of the model."),
                 IO.String.Output(display_name="mesh_path", tooltip="The file's path below the input folder."),
                 IO.String.Output(display_name="info", tooltip="Name, maker, license, size and page."),
@@ -46,7 +47,7 @@ class MintFree3DModel(IO.ComfyNode):
             models = found["models"]
             if not models:
                 raise LibraryError(f'No free model matches "{found["query"]}". Try another common word for the object.')
-            if result > len(models):
+            if not 1 <= result <= len(models):
                 raise LibraryError(f'Only {len(models)} models match "{found["query"]}". Set result to 1 to {len(models)}.')
             model = models[result - 1]
             slug = checked_slug(model["slug"])
@@ -65,7 +66,7 @@ def saved_model(slug: str) -> str:
     path = os.path.join(folder, f"{slug}.glb")
     if os.path.isfile(path):
         with open(path, "rb") as file:
-            if file.read(4) == b"glTF":
+            if complete_glb(file.read()):
                 return path
     body = model_file(slug)
     os.makedirs(folder, exist_ok=True)
@@ -86,7 +87,10 @@ def preview_image(picture: bytes | None) -> torch.Tensor:
     if picture is None:
         return torch.zeros((1, 512, 512, 3))
     try:
-        image = Image.open(BytesIO(picture)).convert("RGB")
+        image = Image.open(BytesIO(picture))
+        if image.width * image.height > MAX_PREVIEW_PIXELS:
+            return torch.zeros((1, 512, 512, 3))
+        image = image.convert("RGB")
     except (OSError, ValueError, Image.DecompressionBombError):
         return torch.zeros((1, 512, 512, 3))
     return torch.from_numpy(np.asarray(image, dtype=np.float32) / 255.0)[None]
@@ -95,7 +99,7 @@ def preview_image(picture: bytes | None) -> torch.Tensor:
 def describe(model: dict, named: bool) -> str:
     lines = [model["name"]]
     if not named:
-        lines.append("No model has the name you asked for. This one is only similar.")
+        lines.append("This model does not have the name you asked for. It is only similar.")
     lines.append("Generated with AI by Mint" if model["ai_generated"] else f'Made by {model["made_by"] or "unknown"}')
     lines.append("CC0 1.0: free for commercial use, no credit required")
     if model["triangles"]:
