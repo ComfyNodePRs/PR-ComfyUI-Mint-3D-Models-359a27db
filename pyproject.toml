@@ -1,0 +1,15 @@
+[project]
+name = "comfyui-mint-3d-models"
+description = "Search more than 9,000 free CC0 3D models by name and use them in ComfyUI. No account or key."
+version = "0.1.0"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/mintdotgg/ComfyUI-Mint-3D-Models"
+
+[tool.comfy]
+PublisherId = "mintdotgg"
+DisplayName = "Mint Free 3D Models"
+Icon = "https://mcp.mint.gg/brand/mint_icon_mint.png"
